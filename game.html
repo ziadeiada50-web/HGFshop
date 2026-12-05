@@ -594,7 +594,7 @@ footer{padding:30px 20px;text-align:center;color:var(--muted);font-size:13px;bor
 </div>
 <script>
 /* بيخلّي شاشة التحميل ظاهرة ~0.9 ثانية على الأقل عشان الحركة تكمل، وبعدها تختفي بنعومة */
-(function(){var t0=Date.now();window.hideGlobalLoader=function(){var l=document.getElementById('globalLoader');if(!l||l.dataset.done)return;l.dataset.done='1';setTimeout(function(){l.classList.add('hide');setTimeout(function(){l.style.display='none';},650);},Math.max(0,300-(Date.now()-t0)));};})();
+(function(){var t0=Date.now();window.hideGlobalLoader=function(){var l=document.getElementById('globalLoader');if(!l||l.dataset.done)return;l.dataset.done='1';setTimeout(function(){l.classList.add('hide');setTimeout(function(){l.style.display='none';},650);},Math.max(0,900-(Date.now()-t0)));};})();
 </script>
 
 <script>
@@ -747,44 +747,18 @@ function renderSocials(){
 function getCurrentCustomer(){ const s = readJSON('ns_session', null); return (s && s.id===currentCustomerId) ? s : null; }
 
 /* ---------- تحميل البيانات ---------- */
-/* ============ كاش كامل (بالصور) في IndexedDB: الزيارة الجاية بتظهر فوراً ============
-   فيه البيانات العامة بس (منتجات/إعدادات/أقسام/كوبونات) — مفيهوش طلبات ولا بيانات عملاء. */
-function cacheDb(){
-  return new Promise((res, rej)=>{
-    const r = indexedDB.open('ns_cache', 1);
-    r.onupgradeneeded = ()=> r.result.createObjectStore('kv');
-    r.onsuccess = ()=> res(r.result);
-    r.onerror = ()=> rej(r.error);
-  });
-}
-function cacheGet(){
-  const read = cacheDb().then(db=>new Promise(res=>{
-    const q = db.transaction('kv').objectStore('kv').get('store');
-    q.onsuccess = ()=> res(q.result || null); q.onerror = ()=> res(null);
-  })).catch(()=>null);
-  return Promise.race([read, new Promise(res=>setTimeout(()=>res(null), 1500))]);
-}
-function cacheSet(value){
-  return cacheDb().then(db=>{ db.transaction('kv','readwrite').objectStore('kv').put(value, 'store'); }).catch(()=>{});
-}
-
-function applyStoreData(d){
-  products = migrateProducts(d.products);
-  settings = {...settings, ...(d.settings||{})};
-}
-/* نسخة خفيفة من غير صور (دالة get_store_light في Supabase). لو الدالة مش موجودة بترجّع null والموقع يشتغل عادي */
-async function fetchLight(){
-  try{
-    const { data, error } = await sb.rpc('get_store_light');
-    return (!error && data && Array.isArray(data.products) && data.products.length) ? data : null;
-  }catch(e){ return null; }
-}
 async function loadData(){
-  const { data, error } = await sb.from('store_state').select('products,settings').eq('id', 1).maybeSingle();
-  if(error) throw error;
-  if(!data) throw new Error('no store data');
-  applyStoreData(data);
-  cacheGet().then(old=> cacheSet({...(old||{}), products: data.products, settings: data.settings}));
+  try{
+    const { data, error } = await sb.from('store_state').select('products,settings').eq('id', 1).maybeSingle();
+    if(error) throw error;
+    if(!data) throw new Error('no store data');
+    products = migrateProducts(data.products);
+    settings = {...settings, ...(data.settings||{})};
+  }catch(e){
+    console.error('تعذر تحميل البيانات من الخادم، هنستخدم آخر نسخة محفوظة على الجهاز', e);
+    products = migrateProducts(readJSON(LS_PRODUCTS, []));
+    settings = {...settings, ...readJSON(LS_SETTINGS, {})};
+  }
 }
 
 /* ---------- السلة (بتتخزن في المتصفح وبتظهر في صفحة المتجر) ---------- */
@@ -1015,69 +989,18 @@ function renderGame(p){
 // لو السلة اتغيرت من تاب تاني (صفحة المتجر مثلاً) حدّث العداد
 window.addEventListener('storage', e=>{ if(e.key===LS_CART) updateCartBadge(); });
 
-function renderPage(){
-  const parts = (settings.storeName || '').split(' ');
-  document.getElementById('logo').innerHTML = `🎮 ${escapeHtml(parts[0]||'')}<span>${escapeHtml(parts.slice(1).join(' ')||'')}</span>`;
-  document.getElementById('footerText').textContent = `© 2026 ${settings.storeName || 'المتجر'} — متجر الألعاب الإلكترونية. جميع الحقوق محفوظة.`;
-  renderSocials();
-  updateCartBadge();
-  const id = new URLSearchParams(location.search).get('id');
-  const p = products.find(x=>x.id===id);
-  document.getElementById('notFound').style.display = p ? 'none' : '';
-  if(p) renderGame(p);
-  else {
-    document.title = 'اللعبة غير موجودة | ' + (settings.storeName || 'المتجر');
-    document.getElementById('gameBox').style.display = 'none';
-  }
-}
-/* البيانات اللي بتأثر على الصفحة دي: لو ما اتغيرتش مش بنعيد الرسم */
-function pageKey(){
-  const id = new URLSearchParams(location.search).get('id');
-  return JSON.stringify([products.find(x=>x.id===id), settings]);
-}
-
-/* شاشة التحميل بتستنى صور أول شاشة (بحد أقصى maxMs)، وباقي الصور بتتحمل في الخلفية */
-function waitForImages(selector, maxMs){
-  const all = Array.from(document.querySelectorAll(selector));
-  const first = all.filter(i=>{ const r = i.getBoundingClientRect(); return r.width && r.top < innerHeight*2 && r.bottom > 0 && r.left < innerWidth && r.right > 0; });
-  first.forEach(i=>{ i.loading = 'eager'; });
-  const done = Promise.all(first.map(i=>i.decode().catch(()=>{})));
-  return Promise.race([done, new Promise(res=>setTimeout(res, maxMs))]).then(()=>{ all.forEach(i=>{ i.loading = 'eager'; }); });
-}
 (async function init(){
   try{
+    await loadData();
+    const parts = (settings.storeName || '').split(' ');
+    document.getElementById('logo').innerHTML = `🎮 ${escapeHtml(parts[0]||'')}<span>${escapeHtml(parts.slice(1).join(' ')||'')}</span>`;
+    document.getElementById('footerText').textContent = `© 2026 ${settings.storeName || 'المتجر'} — متجر الألعاب الإلكترونية. جميع الحقوق محفوظة.`;
+    renderSocials();
+    updateCartBadge();
     const id = new URLSearchParams(location.search).get('id');
-    const cached = await cacheGet();
-    if(cached && (cached.products||[]).some(x=>x.id===id)){
-      /* عرض فوري من الكاش، والتحديث في الخلفية */
-      applyStoreData(cached);
-      const before = pageKey();
-      renderPage();
-      loadData().then(()=>{ if(pageKey() !== before) renderPage(); })
-        .catch(e=>console.error('تعذر تحديث البيانات', e));
-    } else {
-      /* أول زيارة: اعرض اللعبة من غير صور، والصور توصل بعدها */
-      let fullOk = false;
-      const full = loadData().then(()=>{ fullOk = true; });
-      const light = await Promise.race([fetchLight(), full.then(()=>null, ()=>null)]);
-      if(light && !fullOk && light.products.some(x=>x.id===id)){
-        applyStoreData(light);
-        renderPage();
-        full.then(()=>{
-          const keep = {curGroup, curPlat, editionId};
-          renderPage();
-          if(current && current.editions.some(e=>e.id===keep.editionId)){ ({curGroup, curPlat, editionId} = keep); renderEditions(current); }
-        }).catch(e=>console.error('تعذر تحميل الصور', e));
-        return;
-      }
-      try{ await full; }
-      catch(e){
-        console.error('تعذر تحميل البيانات من الخادم، هنستخدم آخر نسخة محفوظة على الجهاز', e);
-        applyStoreData(cached || {products: readJSON(LS_PRODUCTS, []), settings: readJSON(LS_SETTINGS, {})});
-      }
-      renderPage();
-    }
-    await waitForImages('#gameBox img', 6000);
+    const p = products.find(x=>x.id===id);
+    if(p) renderGame(p);
+    else { document.title = 'اللعبة غير موجودة | ' + (settings.storeName || 'المتجر'); document.getElementById('notFound').style.display = ''; }
   }catch(e){
     console.error('خطأ أثناء تحميل صفحة اللعبة', e);
     document.getElementById('notFound').style.display = '';

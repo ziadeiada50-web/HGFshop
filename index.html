@@ -1211,7 +1211,7 @@ tbody tr:hover td{background:rgba(255,255,255,.025);}
   var t0=Date.now(), tHide=null, tNone=null;
   window.hideGlobalLoader=function(){
     var l=document.getElementById('globalLoader');if(!l||l.dataset.done)return;l.dataset.done='1';
-    tHide=setTimeout(function(){l.classList.add('hide');tNone=setTimeout(function(){l.style.display='none';},650);},Math.max(0,300-(Date.now()-t0)));
+    tHide=setTimeout(function(){l.classList.add('hide');tNone=setTimeout(function(){l.style.display='none';},650);},Math.max(0,900-(Date.now()-t0)));
   };
   /* بتظهر شاشة التحميل تاني من الأول (بنفس الحركة) — بنستخدمها لما نرجع للرئيسية من صفحة لعبة */
   window.showGlobalLoader=function(){
@@ -1338,90 +1338,43 @@ function errText(e){
   if(e.name==='AbortError' || /abort/i.test(e.message||'')) return 'انتهت مهلة الاتصال (حجم البيانات كبير أو الإنترنت ضعيف)';
   return e.message || e.details || String(e);
 }
-/* ============ كاش كامل (بالصور) في IndexedDB: الزيارة الجاية بتظهر فوراً ============
-   فيه البيانات العامة بس (منتجات/إعدادات/أقسام/كوبونات) — مفيهوش طلبات ولا بيانات عملاء. */
-function cacheDb(){
-  return new Promise((res, rej)=>{
-    const r = indexedDB.open('ns_cache', 1);
-    r.onupgradeneeded = ()=> r.result.createObjectStore('kv');
-    r.onsuccess = ()=> res(r.result);
-    r.onerror = ()=> rej(r.error);
-  });
-}
-function cacheGet(){
-  const read = cacheDb().then(db=>new Promise(res=>{
-    const q = db.transaction('kv').objectStore('kv').get('store');
-    q.onsuccess = ()=> res(q.result || null); q.onerror = ()=> res(null);
-  })).catch(()=>null);
-  return Promise.race([read, new Promise(res=>setTimeout(()=>res(null), 1500))]);
-}
-function cacheSet(value){
-  return cacheDb().then(db=>{ db.transaction('kv','readwrite').objectStore('kv').put(value, 'store'); }).catch(()=>{});
-}
-
-function publicSnapshot(){ return {products, settings, platforms, coupons}; }
-function applyStoreData(d){
-  products = migrateProducts(d.products); if(!products.length) products = defaultProducts();
-  settings = {...settings, ...(d.settings||{})};
-  if(settings.logoImage === undefined) settings.logoImage = DEFAULT_LOGO_IMAGE;
-  platforms = migratePlatforms(d.platforms); if(!platforms.length) platforms = defaultPlatforms();
-  coupons = d.coupons || defaultCoupons();
-  customers = []; // الحسابات بقت في جدول accounts المستقل
-}
-
-/* نسخة خفيفة من غير صور (دالة get_store_light في Supabase). لو الدالة مش موجودة بترجّع null والموقع يشتغل عادي */
-async function fetchLight(){
-  try{
-    const { data, error } = await sb.rpc('get_store_light');
-    return (!error && data && Array.isArray(data.products) && data.products.length) ? data : null;
-  }catch(e){ return null; }
-}
-let lightShown = false;
-
-/* بيرجّع true لو بيانات الخادم وصلت. الطلبات مش بتتحمل هنا — بتتحمل وقت الحاجة (refreshAccountsFromRemote) */
-async function loadRemoteState(hasCache){
+async function loadRemoteState(){
   try{
     /* أمان: بنطلب الأعمدة العامة بالاسم، وعمود admin_auth (بيانات دخول الأدمن) عمره ما بيتبعت للمتصفح */
-    const { data, error } = await sb.from('store_state').select('products,settings,platforms,coupons').eq('id', 1).abortSignal(timeoutSignal(45000)).maybeSingle();
+    const { data, error } = await sb.from('store_state').select('id,products,orders,settings,platforms,coupons,customers,updated_at').eq('id', 1).abortSignal(timeoutSignal(45000)).maybeSingle();
     if(error) throw error;
     if(data){
-      applyStoreData(data);
+      products = migrateProducts(data.products); if(!products.length) products = defaultProducts();
+      orders = data.orders || defaultOrders();
+      settings = {...settings, ...(data.settings||{})};
+      if(settings.logoImage === undefined) settings.logoImage = DEFAULT_LOGO_IMAGE;
+      platforms = migratePlatforms(data.platforms); if(!platforms.length) platforms = defaultPlatforms();
+      coupons = data.coupons || defaultCoupons();
+      customers = []; // الحسابات بقت في جدول accounts المستقل
     } else {
       // أول مرة يُفتح فيها الموقع: أنشئ الصف الافتراضي في قاعدة البيانات
       products = defaultProducts();
+      orders = defaultOrders();
       platforms = defaultPlatforms();
       coupons = defaultCoupons();
       customers = [];
       const { error: insErr } = await sb.from('store_state').insert({
-        id: 1, products, orders: [], settings, platforms, coupons, customers
+        id: 1, products, orders, settings, platforms, coupons, customers
       });
       if(insErr) throw insErr;
     }
     remoteLoaded = true;
     persistLocalCache();
-    cacheSet(publicSnapshot());
-    return true;
   }catch(e){
     console.error('تعذر تحميل بيانات المتجر من الخادم، سيتم استخدام آخر نسخة محفوظة محلياً كخطة طوارئ', e);
-    if(!hasCache && !lightShown){
-      applyStoreData({
-        products: JSON.parse(localStorage.getItem(LS_PRODUCTS) || 'null'),
-        settings: JSON.parse(localStorage.getItem(LS_SETTINGS) || 'null'),
-        platforms: JSON.parse(localStorage.getItem(LS_PLATFORMS) || 'null'),
-        coupons: JSON.parse(localStorage.getItem(LS_COUPONS) || 'null'),
-      });
-    }
+    products = migrateProducts(JSON.parse(localStorage.getItem(LS_PRODUCTS) || 'null')); if(!products.length) products = defaultProducts();
+    orders = JSON.parse(localStorage.getItem(LS_ORDERS) || 'null') || defaultOrders();
+    settings = {...settings, ...(JSON.parse(localStorage.getItem(LS_SETTINGS) || 'null')||{})};
+    platforms = migratePlatforms(JSON.parse(localStorage.getItem(LS_PLATFORMS) || 'null')); if(!platforms.length) platforms = defaultPlatforms();
+    coupons = JSON.parse(localStorage.getItem(LS_COUPONS) || 'null') || defaultCoupons();
+    customers = [];
     alert('تعذر الاتصال بقاعدة بيانات المتجر، جاري عرض آخر نسخة محفوظة على هذا الجهاز فقط.');
-    return false;
   }
-}
-
-/* أي عملية محتاجة أحدث بيانات (شراء / دخول أدمن / تقييم) بتستنى التحميل ده الأول */
-let storeReady = Promise.resolve(false);
-async function ensureStore(){
-  if(await storeReady) return true;
-  if(!remoteLoaded) storeReady = loadRemoteState(true).then(ok=>{ if(ok){ applySettingsToStore(); renderAll(); } return ok; });
-  return storeReady;
 }
 
 /* نسخة احتياطية محلية فقط (طوارئ عند انقطاع الاتصال) — المصدر الحقيقي للبيانات هو Supabase.
@@ -1430,7 +1383,7 @@ function persistLocalCache(){
   try{
     const light = products.map(p=>({...p, image:null, cardImage:null, bgImage:null}));
     localStorage.setItem(LS_PRODUCTS, JSON.stringify(light));
-    localStorage.removeItem(LS_ORDERS); // الطلبات (وصور الإيصالات) مش بتتخزن على الجهاز
+    localStorage.setItem(LS_ORDERS, JSON.stringify(orders));
     localStorage.setItem(LS_CART, JSON.stringify(cart));
     localStorage.setItem(LS_SETTINGS, JSON.stringify({...settings, heroImage:null, logoImage:null}));
     localStorage.setItem(LS_COUPONS, JSON.stringify(coupons));
@@ -1439,35 +1392,6 @@ function persistLocalCache(){
     localStorage.setItem(LS_PLATFORMS, JSON.stringify(platforms.map(pl=>({...pl, image:null}))));
     localStorage.removeItem(LS_ADMIN_AUTH); // مبنخزنش بيانات الأدمن على الجهاز أبداً
   }catch(e){console.warn('تعذر الحفظ محلياً',e);}
-}
-
-/* ============ الصور بتتخزن في Supabase Storage، وقاعدة البيانات فيها الرابط بس ============
-   لو الرفع فشل (المخزن لسه ما اتعملش) الصورة بتفضل زي ما هي ومفيش حاجة بتضيع. */
-const IMAGE_BUCKET = 'store-images';
-let imageUploadError = null;
-async function uploadImage(dataUrl){
-  const blob = await (await fetch(dataUrl)).blob();
-  const hash = Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', await blob.arrayBuffer()))).map(b=>b.toString(16).padStart(2,'0')).join('');
-  const path = hash + '.' + (blob.type.split('/')[1] || 'webp');
-  const store = sb.storage.from(IMAGE_BUCKET);
-  const { error } = await store.upload(path, blob, {contentType:blob.type, cacheControl:'31536000', upsert:false});
-  if(error && !/exists|duplicate/i.test(error.message||'')) throw error; // موجودة قبل كده = تمام
-  return store.getPublicUrl(path).data.publicUrl;
-}
-function imageSlots(){
-  const slots = [];
-  products.forEach(p=>['image','cardImage','bgImage'].forEach(k=>slots.push([p,k])));
-  platforms.forEach(pl=>slots.push([pl,'image']));
-  slots.push([settings,'heroImage'], [settings,'logoImage']);
-  return slots.filter(([o,k])=>typeof o[k]==='string' && o[k].startsWith('data:image/'));
-}
-async function moveImagesToStorage(){
-  imageUploadError = null;
-  for(const [o,k] of imageSlots()){
-    const old = o[k];
-    try{ const url = await uploadImage(old); if(o[k]===old) o[k] = url; }
-    catch(e){ imageUploadError = e; console.warn('تعذر رفع الصورة للمخزن', e); break; }
-  }
 }
 
 /* الحفظ على الخادم: بيرجّع Promise بـ true/false. الحفظات بتتنفذ واحدة ورا التانية (مفيش حفظتين بيتصادموا)،
@@ -1480,7 +1404,6 @@ function persist(){
     return Promise.resolve(false);
   }
   saveChain = saveChain.then(async ()=>{
-    await moveImagesToStorage();
     /* الطلبات والعملاء بتتحفظ بس من persistPart عشان نسخة قديمة من المتصفح ما تمسحش طلبات جديدة */
     const { data, error } = await sb.from('store_state').update({
       products, settings, platforms, coupons,
@@ -1488,7 +1411,6 @@ function persist(){
     }).eq('id', 1).select('id').abortSignal(timeoutSignal(90000));
     if(error) throw error;
     if(!data || !data.length) throw new Error('الخادم ما عدّلش أي صف — غالباً صلاحيات (RLS) في Supabase بتمنع التعديل على جدول store_state');
-    cacheSet(publicSnapshot());
     return true;
   }).catch(err=>{
     console.error('تعذر حفظ التعديلات على الخادم', err);
@@ -1628,7 +1550,7 @@ function removeGameView(){
   document.body.style.overflow = '';
   try{ cart = JSON.parse(localStorage.getItem(LS_CART) || '[]') || []; }catch(e){ cart = []; }
   renderCart();
-  syncReviewsFromRemote(true);
+  syncReviewsFromRemote();
 }
 /* بتخلّي اللي ظاهر على الشاشة يطابق الرابط الحالي (تشتغل عند الفتح، الرجوع، أو فتح رابط لعبة مباشرة) */
 function syncFromHash(){
@@ -1764,8 +1686,7 @@ function renderReviewsPanel(p){
   if(mine){ document.getElementById('rvText').value = mine.text || ''; setRvStars(mine.stars); }
   else setRvStars(0);
 }
-async function submitReview(){
-  if(!remoteLoaded && !await ensureStore()){ alert('تعذر الاتصال بالخادم، حاول تاني.'); return; }
+function submitReview(){
   const p = products.find(x=>x.id===modalProductId); if(!p) return;
   const name = (document.getElementById('rvName').value||'').trim().slice(0,40);
   const text = (document.getElementById('rvText').value||'').trim().slice(0,500);
@@ -2076,12 +1997,6 @@ function persistPart(cols){
     alert('الموقع مش متصل بقاعدة البيانات حالياً. حدّث الصفحة وتأكد من الإنترنت وحاول تاني.');
     return Promise.resolve(false);
   }
-  /* حماية: ممنوع نكتب الطلبات قبل ما نكون قريناها من الخادم، وإلا هنمسح طلبات حقيقية */
-  if(cols.includes('orders') && !ordersLoaded){
-    alert('تعذر تحميل الطلبات من الخادم، فالتعديل ما اتحفظش. حاول تاني.');
-    return Promise.resolve(false);
-  }
-  saveSeq++;
   saveChain = saveChain.then(async ()=>{
     const payload = {updated_at: new Date().toISOString()};
     if(cols.includes('orders')) payload.orders = orders;
@@ -2097,31 +2012,14 @@ function persistPart(cols){
   });
   return saveChain;
 }
-let ordersLoaded = false, saveSeq = 0;
 async function refreshAccountsFromRemote(){
   try{
-    await saveChain;
-    const seq = saveSeq;
-    const { data, error } = await sb.from('store_state').select('orders').eq('id',1).abortSignal(timeoutSignal(60000)).maybeSingle();
+    const { data, error } = await sb.from('store_state').select('orders').eq('id',1).abortSignal(timeoutSignal(20000)).maybeSingle();
     if(error || !data) return false;
-    if(seq !== saveSeq) return ordersLoaded; // حصل حفظ أثناء القراءة: النسخة المحلية أحدث
-    orders = Array.isArray(data.orders) ? data.orders : [];
-    ordersLoaded = true;
+    if(Array.isArray(data.orders)) orders = data.orders;
     return true;
   }catch(e){ return false; }
 }
-/* بتحمّل طلبات العميل في الخلفية وتحدّث العداد والشاشة المفتوحة */
-async function loadMyOrders(){
-  if(!getCurrentCustomer()) return;
-  if(!await refreshAccountsFromRemote()){
-    if(!ordersLoaded) document.getElementById('myOrdersList').innerHTML = '<div class="support-note" style="text-align:center;margin:0;">' + ORDERS_FAIL_MSG + '</div>';
-    return;
-  }
-  updateOrdersBadge();
-  if(document.getElementById('auth-orders').style.display==='block') renderMyOrders();
-  const n = document.getElementById('accOrdersCount'); if(n) n.textContent = getMyOrders().length;
-}
-const ORDERS_FAIL_MSG = 'تعذر تحميل الطلبات من الخادم، اتأكد من الإنترنت وحاول تاني.';
 /* استدعاء دوال قاعدة البيانات (الحسابات في جدول accounts) */
 async function callRpc(name, args){
   const { data, error } = await sb.rpc(name, args).abortSignal(timeoutSignal(30000));
@@ -2220,13 +2118,11 @@ function showAuthView(view, keepNotice){
   }
   if(view==='orders') renderMyOrders();
   updateOrdersBadge();
-  if(view==='orders' || view==='account') loadMyOrders();
 }
 function finishAuthSuccess(){
   const resume = pendingCheckout;
   closeAuthModal();
   renderAccountUI();
-  loadMyOrders();
   if(resume) openCheckout();
 }
 async function registerCustomer(){
@@ -2324,7 +2220,7 @@ function getMyOrders(){
 function orderStatusClass(o){ return o.status==='مكتمل' ? 'done' : (o.status==='ملغي' ? 'cancelled' : 'new'); }
 function renderMyOrders(){
   const list = getMyOrders();
-  document.getElementById('myOrdersList').innerHTML = !ordersLoaded ? '<div class="support-note" style="text-align:center;margin:0;">⏳ جاري تحميل طلباتك...</div>' : list.length ? list.map(o=>`
+  document.getElementById('myOrdersList').innerHTML = list.length ? list.map(o=>`
     <div class="myo-card st-${orderStatusClass(o)}">
       <div class="myo-top"><span class="myo-code">#${escapeHtml(o.code||'')}</span><span class="pill ${orderStatusClass(o)}">${escapeHtml(o.status)}</span></div>
       <div class="myo-items">${escapeHtml(o.item)}</div>
@@ -2343,7 +2239,7 @@ async function cancelMyOrder(id, btn){
   cancelling = true;
   setBusy(btn, true, '⏳ جاري الإلغاء...');
   try{
-    if(!await refreshAccountsFromRemote()){ alert(ORDERS_FAIL_MSG); return; }
+    await refreshAccountsFromRemote();
     const c = getCurrentCustomer() || c0;
     const o = orders.find(x=>x.id===id);
     if(!o || o.customerId !== c.id){ alert('الطلب ده مش تابع لحسابك'); renderMyOrders(); return; }
@@ -2463,14 +2359,7 @@ function couponAllowedFor(c, cust){
   if(!c || !Array.isArray(c.phones) || !c.phones.length) return true;
   return !!(cust && c.phones.includes(normalizePhone(cust.phone)));
 }
-async function applyCoupon(){
-  const m0 = document.getElementById('couponMsg');
-  if(document.getElementById('coCoupon').value.trim()){
-    m0.textContent = '⏳ جاري التحقق من الكود...'; m0.style.color = '';
-    if(!await ensureStore() || !await refreshAccountsFromRemote()){
-      m0.textContent = 'تعذر التحقق من الكود، حاول تاني'; m0.style.color = 'var(--danger)'; return;
-    }
-  }
+function applyCoupon(){
   const code = document.getElementById('coCoupon').value.trim().toUpperCase();
   const msg = document.getElementById('couponMsg');
   if(!code){ appliedCoupon = null; msg.textContent = ''; updateCheckoutTotals(); return; }
@@ -2515,21 +2404,6 @@ async function confirmCheckout(){
   if(checkingOut) return;
   const cust = getCurrentCustomer();
   if(!cust){ closeCheckout(); openCheckout(); return; }
-  if(!remoteLoaded){
-    /* الأسعار الظاهرة ممكن تكون من الكاش: نستنى الأسعار الحالية ونخلّي العميل يراجع الإجمالي */
-    checkingOut = true;
-    const wBtn = document.querySelector('#checkoutOverlay button[onclick="confirmCheckout()"]');
-    setBusy(wBtn, true, '⏳ جاري تحديث الأسعار...');
-    const ok = await ensureStore();
-    checkingOut = false; setBusy(wBtn, false);
-    if(!ok){ alert('تعذر الاتصال بالخادم، حاول تاني.'); return; }
-    appliedCoupon = null;
-    document.getElementById('coCoupon').value = '';
-    document.getElementById('couponMsg').textContent = '';
-    updateCheckoutTotals(); renderCart();
-    alert('تم تحديث الأسعار. راجع الإجمالي (وطبّق كود الخصم لو معاك) واضغط تأكيد تاني.');
-    return;
-  }
   const soldOutInCart = cart.filter(c=>isSoldOut(products.find(p=>p.id===c.id)));
   if(soldOutInCart.length){
     const names = soldOutInCart.map(c=>products.find(p=>p.id===c.id).name).join('، ');
@@ -2572,7 +2446,7 @@ async function confirmCheckout(){
   try{
     const v = await verifyAccount(); // نتأكد إن الحساب لسه شغال وغير محظور
     if(!v.ok){ closeCheckout(); await enforceBlockedSession(true); return; }
-    if(!await refreshAccountsFromRemote()){ alert(ORDERS_FAIL_MSG); return; } // علشان منمسحش طلبات عملاء تانيين
+    await refreshAccountsFromRemote(); // علشان منمسحش طلبات عملاء تانيين
     if(appliedCoupon && couponExhausted(appliedCoupon)){
       appliedCoupon = null;
       document.getElementById('coCoupon').value = '';
@@ -2668,7 +2542,6 @@ async function doLogin(){
   try{
     const r = await callRpc('admin_list_accounts', {p_user:u, p_pass:p});
     if(r && r.ok){
-      if(!await ensureStore() || !await refreshAccountsFromRemote()){ alert('تعذر تحميل بيانات المتجر من الخادم، حاول تاني.'); return; }
       document.getElementById('loginScreen').style.display='none';
       document.getElementById('adminShell').style.display='grid';
       document.getElementById('loginPass').value = '';
@@ -2683,7 +2556,7 @@ let adminPageNow = 'dash';
 let adminOrderFilter = 'الكل';
 function setOrderFilter(f){ adminOrderFilter = f; renderAdminData(); }
 async function markCancelsSeen(){
-  if(!await refreshAccountsFromRemote()) return; // أحدث نسخة من الطلبات قبل التعديل
+  await refreshAccountsFromRemote(); // أحدث نسخة من الطلبات قبل التعديل
   let changed = false;
   orders.forEach(o=>{ if(o.cancelledBy==='العميل' && !o.cancelSeen){ o.cancelSeen = true; changed = true; } });
   if(changed){ await persistPart(['orders']); renderAdminData(); }
@@ -3095,14 +2968,14 @@ function applySettingsToStore(){
 
 /* بنسحب أحدث الطلبات الأول وبعدين نعدّل ونحفظ الطلبات بس، علشان طلبات العملاء الجديدة ما تتمسحش */
 async function approveOrder(id){
-  if(!await refreshAccountsFromRemote()){ alert(ORDERS_FAIL_MSG); return; }
+  await refreshAccountsFromRemote();
   const o = orders.find(o=>o.id===id); if(!o || o.status==='ملغي') return;
   o.status = 'مكتمل';
   await persistPart(['orders']); renderAdminData();
 }
 async function cancelOrder(id){
   if(!confirm('هل أنت متأكد من التراجع عن هذا الطلب؟')) return;
-  if(!await refreshAccountsFromRemote()){ alert(ORDERS_FAIL_MSG); return; }
+  await refreshAccountsFromRemote();
   const o = orders.find(o=>o.id===id); if(!o) return;
   o.status = 'ملغي'; o.cancelledBy = 'الإدارة'; o.cancelledAt = new Date().toISOString(); o.cancelSeen = true;
   await persistPart(['orders']); renderAdminData();
@@ -3325,7 +3198,7 @@ async function compressAllImages(){
   if(!remoteLoaded){ alert('لازم الموقع يكون متصل بقاعدة البيانات الأول. حدّث الصفحة.'); return; }
   const sizeKB = ()=> Math.round(JSON.stringify({products, settings, platforms}).length/1024);
   const beforeKB = sizeKB();
-  if(!confirm(`حجم بيانات المتجر الحالي حوالي ${beforeKB} KB.\nهيتم ضغط الصور الكبيرة ونقل الصور للمخزن. تكمل؟`)) return;
+  if(!confirm(`حجم بيانات المتجر الحالي حوالي ${beforeKB} KB.\nهيتم ضغط الصور الكبيرة فقط. تكمل؟`)) return;
   const btn = document.getElementById('compressBtn');
   if(btn){ btn.disabled = true; btn.textContent = 'جاري الضغط...'; }
   const big = (v, max)=> typeof v==='string' && v.startsWith('data:') && v.length*0.75 > max;
@@ -3341,9 +3214,7 @@ async function compressAllImages(){
     }
     const ok = await persist();
     renderAdminData(); renderAll();
-    if(ok) alert(imageUploadError
-      ? 'الصور اتضغطت بس ما اتنقلتش للمخزن. اتأكد إنك شغلت ملف storage.sql.\n' + errText(imageUploadError)
-      : `تم! الحجم بقى حوالي ${sizeKB()} KB بدل ${beforeKB} KB.`);
+    if(ok) alert(`تم! الحجم بقى حوالي ${sizeKB()} KB بدل ${beforeKB} KB.`);
   } finally {
     if(btn){ btn.disabled = false; btn.textContent = '🗜 ضغط الصور الحالية'; }
   }
@@ -3425,48 +3296,18 @@ function openAdminFromHash(){
   if(location.hash === '#admin') openAdmin();
 }
 window.addEventListener('hashchange', openAdminFromHash);
-/* شاشة التحميل بتستنى صور أول شاشة (بحد أقصى maxMs)، وباقي الصور بتتحمل في الخلفية */
-function waitForImages(selector, maxMs){
-  const all = Array.from(document.querySelectorAll(selector));
-  const first = all.filter(i=>{ const r = i.getBoundingClientRect(); return r.width && r.top < innerHeight*2 && r.bottom > 0 && r.left < innerWidth && r.right > 0; });
-  first.forEach(i=>{ i.loading = 'eager'; });
-  const done = Promise.all(first.map(i=>i.decode().catch(()=>{})));
-  return Promise.race([done, new Promise(res=>setTimeout(res, maxMs))]).then(()=>{ all.forEach(i=>{ i.loading = 'eager'; }); });
-}
 (async function init(){
-  const show = ()=>{ applySettingsToStore(); renderAll(); };
   try{
-    const cached = await cacheGet();
-    if(cached){
-      /* عرض فوري من الكاش، والتحديث في الخلفية */
-      applyStoreData(cached);
-      const before = JSON.stringify(publicSnapshot());
-      storeReady = loadRemoteState(true).then(ok=>{
-        if(ok && JSON.stringify(publicSnapshot()) !== before) show();
-        return ok;
-      });
-    } else {
-      /* أول زيارة: اعرض الألعاب والأسعار من غير صور، والصور توصل بعدها */
-      storeReady = loadRemoteState(false);
-      const light = await Promise.race([fetchLight(), storeReady.then(()=>null)]);
-      if(light && !remoteLoaded){
-        applyStoreData(light);
-        lightShown = true;
-        storeReady = storeReady.then(ok=>{ if(ok) show(); return ok; });
-      } else {
-        await storeReady;
-      }
-    }
-    show();
+    await loadRemoteState();
     enforceBlockedSession(true); // بدون انتظار
-    loadMyOrders(); // بدون انتظار
+    applySettingsToStore();
+    renderAll();
     if(new URLSearchParams(location.search).get('cart') === '1'){
       toggleCart(true);
       history.replaceState(null, '', location.pathname + location.hash);
     }
     openAdminFromHash();
     syncFromHash();
-    await waitForImages('#store img', 6000);
   }catch(e){
     console.error('خطأ أثناء تشغيل الصفحة', e);
   }finally{
@@ -3483,11 +3324,7 @@ window.addEventListener('storage', e=>{
   }
 });
 // التقييمات: التقييم الجديد بيتحفظ من صفحة اللعبة، فنسحبه هنا عشان أي حفظ تاني من هذه الصفحة ما يمسحوش
-let lastReviewSync = 0;
-async function syncReviewsFromRemote(force){
-  /* بينزّل كل المنتجات، فمش لازم مع كل رجوع للتاب (الأدمن بس بيزامن كل مرة) */
-  if(force!==true && !adminCreds && Date.now() - lastReviewSync < 120000) return;
-  lastReviewSync = Date.now();
+async function syncReviewsFromRemote(){
   try{
     const { data } = await sb.from('store_state').select('products').eq('id', 1).abortSignal(timeoutSignal(30000)).maybeSingle();
     if(!data) return;

@@ -540,7 +540,6 @@ tbody tr:hover td{background:rgba(255,255,255,.025);}
 .btn.outline{background:transparent;}
 .btn.ok{background:var(--ok);}
 .cs-box .cs-wa,a.btn[id$="WhatsappBtn"]{background:#25D366 !important;color:#06210F !important;}
-.hero-art img{position:absolute;inset:0;}
 .citem .ico img{width:100%;height:100%;object-fit:cover;}
 </style>
 </head>
@@ -2977,7 +2976,7 @@ function applySettingsToStore(){
     el.textContent = `© 2026 ${settings.storeName} — متجر الألعاب الإلكترونية. جميع الحقوق محفوظة.`;
   });
   const heroIcon = document.getElementById('heroIcon');
-  if(heroIcon) heroIcon.innerHTML = settings.heroImage ? `<img src="${settings.heroImage}" alt="${escapeHtml(settings.storeName)}" width="600" height="600" fetchpriority="high">` : '🎮';
+  if(heroIcon) heroIcon.innerHTML = settings.heroImage ? `<img src="${settings.heroImage}" alt="${escapeHtml(settings.storeName)}" fetchpriority="high">` : '🎮';
 }
 
 /* بنسحب أحدث الطلبات الأول وبعدين نعدّل ونحفظ الطلبات بس، علشان طلبات العملاء الجديدة ما تتمسحش */

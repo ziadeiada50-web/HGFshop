@@ -148,7 +148,7 @@ header{position:sticky;top:0;z-index:50;background:rgba(13,15,30,.92);backdrop-f
 .thumb img{width:100%;height:100%;object-fit:cover;}
 .card-body{padding:16px;display:flex;flex-direction:column;gap:8px;flex:1;}
 .plat{font-size:11px;font-weight:700;color:var(--accent2);}
-.card-body h4{margin:0;font-size:16px;}
+.card-body h3{margin:0;font-size:16px;}
 .card-foot{display:flex;justify-content:space-between;align-items:center;margin-top:auto;padding-top:6px;}
 .empty{color:var(--muted);text-align:center;padding:40px 0;}
 
@@ -533,6 +533,13 @@ tbody tr:hover td{background:rgba(255,255,255,.025);}
 .admin-chips .chip b{margin-inline-start:6px;background:rgba(255,255,255,.12);padding:1px 8px;border-radius:20px;font-size:11px;}
 .chip.active.c-done{background:var(--ok);border-color:var(--ok);color:#0E1022;}
 .chip.active.c-cancel{background:var(--danger);border-color:var(--danger);color:#fff;}
+
+/* إمكانية الوصول: تباين كافٍ للنصوص (WCAG AA) */
+.btn,.chip.active,.searchbar button,.auth-tab.active,.badge,.toast a{background:#C93A1B;}
+.discount-badge,.btn.danger{background:#C4162F;}
+.btn.outline{background:transparent;}
+.btn.ok{background:var(--ok);}
+.cs-box .cs-wa,a.btn[id$="WhatsappBtn"]{background:#25D366 !important;color:#06210F !important;}
 </style>
 </head>
 <body>
@@ -564,6 +571,8 @@ tbody tr:hover td{background:rgba(255,255,255,.025);}
       </div>
     </div>
   </header>
+
+  <main>
 
   <section class="hero">
     <div class="wrap hero-inner">
@@ -637,6 +646,8 @@ tbody tr:hover td{background:rgba(255,255,255,.025);}
       <div id="showAllWrap" style="text-align:center;margin-top:26px;"></div>
     </div>
   </section>
+
+  </main>
 
   <footer class="wrap">
     <div class="cs-box"><span>📞 خدمة العملاء:</span><a class="cs-tel" href="tel:01042018241"><span class="cs-num">01042018241</span></a><a class="cs-wa" href="https://wa.me/201042018241" target="_blank" rel="noopener">💬 واتساب</a></div>
@@ -1879,7 +1890,7 @@ function renderGrid(){
       <div class="thumb" onclick="openGamePage('${p.id}',activeFilter)">${thumbHtml(p,'card')}${ageBadgeHtml(p)}</div>
       <div class="card-body">
         <span class="plat">${escapeHtml(activeFilter==='الكل' ? prodPlats(p).join(' · ') : activeFilter)}</span>
-        <h4 class="game-link" onclick="openGamePage('${p.id}',activeFilter)">${escapeHtml(p.name)}</h4>
+        <h3 class="game-link" onclick="openGamePage('${p.id}',activeFilter)">${escapeHtml(p.name)}</h3>
         <div class="card-foot">
           <span class="price-tag" style="font-size:17px;">${priceRangeText(p, activeFilter)}</span>
           <button class="btn small" ${isSoldOut(p)?'disabled':''} onclick="quickAdd('${p.id}',activeFilter)">${isSoldOut(p)?'نفدت الكمية':'أضف'}</button>

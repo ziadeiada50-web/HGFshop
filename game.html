@@ -578,12 +578,12 @@ footer{padding:30px 20px;text-align:center;color:var(--muted);font-size:13px;bor
 #globalLoader .gl-label b:nth-of-type(2){animation-delay:.2s;}
 #globalLoader .gl-label b:nth-of-type(3){animation-delay:.4s;}
 #globalLoader .gl-bar{position:relative;width:clamp(150px,40vw,210px);height:4px;border-radius:4px;background:#1b2048;overflow:hidden;margin-top:-14px;}
-#globalLoader .gl-bar::after{content:"";position:absolute;top:0;bottom:0;width:42%;border-radius:4px;background:linear-gradient(90deg,#2A86D8,#22D3EE);animation:gl-bar 1.3s ease-in-out infinite;}
+#globalLoader .gl-bar::after{content:"";position:absolute;left:0;top:0;bottom:0;width:42%;border-radius:4px;background:linear-gradient(90deg,#2A86D8,#22D3EE);animation:gl-bar 1.3s ease-in-out infinite;}
 @keyframes gl-in{0%{opacity:0;transform:translateX(var(--from)) scale(.35) rotate(-8deg);}100%{opacity:1;transform:none;}}
 @keyframes gl-float{0%,100%{transform:translateY(0);}50%{transform:translateY(-7px);}}
 @keyframes gl-shine{0%{background-position:100% 0;}55%,100%{background-position:0% 0;}}
 @keyframes gl-ring{0%{opacity:.55;transform:scale(.55);}100%{opacity:0;transform:scale(1.9);}}
-@keyframes gl-bar{0%{left:-45%;}100%{left:103%;}}
+@keyframes gl-bar{0%{transform:translateX(-107%);}100%{transform:translateX(245%);}}
 @keyframes gl-blink{0%,80%,100%{opacity:.2;transform:translateY(0);}40%{opacity:1;transform:translateY(-3px);}}
 @keyframes gl-rise{0%{transform:translateY(0);opacity:0;}12%{opacity:.7;}85%{opacity:.5;}100%{transform:translateY(-105vh);opacity:0;}}
 @keyframes gl-drift{0%{transform:translate3d(-2%,-1%,0) scale(1);}100%{transform:translate3d(2%,2%,0) scale(1.08);}}
@@ -627,12 +627,13 @@ footer{padding:30px 20px;text-align:center;color:var(--muted);font-size:13px;bor
 })();
 </script>
 
-<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script defer src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script>
 /* نفس قاعدة البيانات المشتركة بتاعة المتجر (Supabase) */
 const SUPABASE_URL = 'https://vdmtspzmdwkccfxbwxdq.supabase.co';
 const SUPABASE_ANON_KEY = 'sb_publishable_lGVi9hRmMSrdAZM7yDCB3Q_uBiaxRJH';
-const sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+let sb; // بيتعمل بعد تحميل مكتبة Supabase (شوف init تحت)
+const domReady = new Promise(r=>document.addEventListener('DOMContentLoaded', r, {once:true}));
 
 const LS_PRODUCTS='ns_products', LS_CART='ns_cart', LS_SETTINGS='ns_settings', LS_CUSTOMERS='ns_customers', LS_CURRENT_CUSTOMER='ns_current_customer';
 
@@ -659,7 +660,7 @@ function ageBadgeHtml(p){ return p && p.age ? `<span class="age-badge age-${p.ag
 /* ctx: 'card' (كروت الألعاب) أو 'detail' (صفحة/نافذة اللعبة) — imgFit: detail | card | both | none */
 function imgFitOn(p, ctx){ const m = (p && p.imgFit) || 'detail'; return m==='both' || m===ctx; }
 function thumbSrc(p, ctx){ return (ctx!=='detail' && p.sameImage===false && p.cardImage) ? p.cardImage : p.image; }
-function thumbHtml(p, ctx){ const src = thumbSrc(p, ctx); return src ? `<img src="${src}" alt="${escapeHtml(p.name)}"${imgFitOn(p,ctx)?' class="fit-full"':''}${ctx==='card'?' loading="lazy"':''} decoding="async">` : (p.icon||'🎮'); }
+function thumbHtml(p, ctx){ const src = thumbSrc(p, ctx); return src ? `<img src="${src}" alt="${escapeHtml(p.name)}"${imgFitOn(p,ctx)?' class="fit-full"':''}${ctx==='card'?' loading="lazy"':''} width="640" height="360" decoding="async">` : (p.icon||'🎮'); }
 function isSoldOut(p){ return !!(p && p.soldOut); }
 function discountWindowOk(p){
   const now = new Date();
@@ -998,6 +999,8 @@ window.addEventListener('storage', e=>{ if(e.key===LS_CART) updateCartBadge(); }
 
 (async function init(){
   try{
+    await domReady;
+    sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
     await loadData();
     const parts = (settings.storeName || '').split(' ');
     document.getElementById('logo').innerHTML = `🎮 ${escapeHtml(parts[0]||'')}<span>${escapeHtml(parts.slice(1).join(' ')||'')}</span>`;
